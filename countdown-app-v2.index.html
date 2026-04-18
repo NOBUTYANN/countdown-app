@@ -1,0 +1,930 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<title>COUNTDOWN — 目標までの残り時間</title>
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Noto+Sans+JP:wght@300;400;500;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg:       #04060d;
+  --surface:  #080c18;
+  --border:   rgba(255,255,255,0.06);
+  --text:     #dde3f0;
+  --muted:    #3d4560;
+  --cool:     #00c8ff;
+  --warm:     #ffaa00;
+  --hot:      #ff2d55;
+  --cool-dim: rgba(0,200,255,0.15);
+  --warm-dim: rgba(255,170,0,0.15);
+  --hot-dim:  rgba(255,45,85,0.15);
+  --done:     #2a3050;
+}
+
+* { margin:0; padding:0; box-sizing:border-box; }
+
+html, body {
+  min-height: 100vh;
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'Noto Sans JP', sans-serif;
+  overflow-x: hidden;
+}
+
+/* ─── BACKGROUND ─────────────────────────── */
+#bg-canvas {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+}
+
+.noise {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  opacity: 0.03;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)'/%3E%3C/svg%3E");
+  background-size: 200px 200px;
+}
+
+/* ─── LAYOUT ─────────────────────────────── */
+.app {
+  position: relative;
+  z-index: 2;
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 40px 20px 100px;
+}
+
+/* ─── HEADER ─────────────────────────────── */
+header {
+  display: flex;
+  align-items: center;
+  margin-bottom: 56px;
+  gap: 0;
+}
+
+.brand {
+  flex: 1;
+}
+
+.brand-name {
+  font-family: 'Orbitron', monospace;
+  font-weight: 900;
+  font-size: clamp(1.6rem, 4vw, 2.4rem);
+  letter-spacing: 0.2em;
+  background: linear-gradient(135deg, #ffffff 0%, var(--cool) 60%, #0060ff 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+  line-height: 1;
+}
+
+.brand-sub {
+  font-size: 0.7rem;
+  color: var(--muted);
+  letter-spacing: 0.25em;
+  margin-top: 6px;
+  text-transform: uppercase;
+}
+
+.add-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: transparent;
+  border: 1px solid var(--cool);
+  color: var(--cool);
+  padding: 10px 22px;
+  border-radius: 3px;
+  font-family: 'Orbitron', monospace;
+  font-size: 0.65rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  cursor: pointer;
+  transition: all 0.25s;
+  text-transform: uppercase;
+  position: relative;
+  overflow: hidden;
+}
+
+.add-btn::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--cool);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 0.25s;
+  z-index: -1;
+}
+
+.add-btn:hover { color: #000; border-color: var(--cool); }
+.add-btn:hover::before { transform: scaleX(1); }
+
+.add-icon { font-size: 1rem; }
+
+/* ─── HERO CARD (first goal) ─────────────── */
+.hero-card {
+  position: relative;
+  border-radius: 16px;
+  padding: 48px 40px;
+  margin-bottom: 24px;
+  overflow: hidden;
+  border: 1px solid rgba(0,200,255,0.2);
+  background: linear-gradient(135deg, rgba(0,20,40,0.9) 0%, rgba(4,6,13,0.95) 100%);
+  cursor: pointer;
+  transition: transform 0.3s;
+  animation: heroIn 0.6s cubic-bezier(0.16,1,0.3,1) forwards;
+}
+
+@keyframes heroIn {
+  from { opacity:0; transform: translateY(30px) scale(0.97); }
+  to   { opacity:1; transform: translateY(0) scale(1); }
+}
+
+.hero-card:hover { transform: scale(1.005); }
+
+.hero-card .glow-orb {
+  position: absolute;
+  width: 400px; height: 400px;
+  border-radius: 50%;
+  right: -100px; top: -100px;
+  filter: blur(80px);
+  pointer-events: none;
+  transition: background 1s;
+}
+
+.hero-card .glow-orb-2 {
+  position: absolute;
+  width: 250px; height: 250px;
+  border-radius: 50%;
+  left: -60px; bottom: -60px;
+  filter: blur(60px);
+  pointer-events: none;
+  opacity: 0.4;
+}
+
+/* ─── GRID CARDS ─────────────────────────── */
+.cards-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 16px;
+}
+
+.card {
+  position: relative;
+  border-radius: 12px;
+  padding: 28px 24px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  overflow: hidden;
+  cursor: pointer;
+  transition: transform 0.25s, border-color 0.5s, box-shadow 0.5s;
+  animation: cardIn 0.4s cubic-bezier(0.16,1,0.3,1) both;
+}
+
+@keyframes cardIn {
+  from { opacity:0; transform:translateY(20px); }
+  to   { opacity:1; transform:translateY(0); }
+}
+
+.card:hover { transform: translateY(-3px); }
+
+.card .glow-orb {
+  position: absolute;
+  width: 200px; height: 200px;
+  border-radius: 50%;
+  right: -60px; top: -60px;
+  filter: blur(50px);
+  pointer-events: none;
+  transition: background 1s;
+}
+
+/* state colors */
+[data-state="cool"] .glow-orb  { background: var(--cool-dim); }
+[data-state="warm"] .glow-orb  { background: var(--warm-dim); }
+[data-state="hot"]  .glow-orb  { background: var(--hot-dim); }
+[data-state="done"] .glow-orb  { background: transparent; }
+
+[data-state="cool"] { border-color: rgba(0,200,255,0.2); }
+[data-state="warm"] { border-color: rgba(255,170,0,0.3); }
+[data-state="hot"]  { border-color: rgba(255,45,85,0.4); box-shadow: 0 0 30px rgba(255,45,85,0.1); }
+[data-state="done"] { border-color: var(--border); opacity: 0.5; }
+
+/* ─── CARD CONTENT ───────────────────────── */
+.card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  margin-bottom: 8px;
+}
+
+.card-title-text {
+  font-size: 1rem;
+  font-weight: 500;
+  line-height: 1.4;
+  flex: 1;
+  padding-right: 8px;
+}
+
+.hero-card .card-title-text {
+  font-size: clamp(1.2rem, 2.5vw, 1.6rem);
+  font-weight: 700;
+  margin-bottom: 4px;
+}
+
+.card-del {
+  background: none;
+  border: none;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 0.85rem;
+  padding: 2px 6px;
+  border-radius: 3px;
+  transition: all 0.2s;
+  line-height: 1;
+  flex-shrink: 0;
+}
+.card-del:hover { background: rgba(255,45,85,0.15); color: var(--hot); }
+
+.card-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.6rem;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  padding: 3px 10px;
+  border-radius: 2px;
+  margin-bottom: 20px;
+  font-family: 'Orbitron', monospace;
+}
+
+[data-state="cool"] .card-tag { color: var(--cool); background: rgba(0,200,255,0.08); border: 1px solid rgba(0,200,255,0.2); }
+[data-state="warm"] .card-tag { color: var(--warm); background: rgba(255,170,0,0.08);  border: 1px solid rgba(255,170,0,0.25); }
+[data-state="hot"]  .card-tag { color: var(--hot);  background: rgba(255,45,85,0.08);  border: 1px solid rgba(255,45,85,0.3); }
+[data-state="done"] .card-tag { color: var(--muted); background: transparent; border: 1px solid var(--border); }
+
+/* ─── COUNTDOWN DIGITS ───────────────────── */
+.countdown {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  margin-bottom: 24px;
+  flex-wrap: wrap;
+}
+
+.cd-block {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.cd-num {
+  font-family: 'Orbitron', monospace;
+  font-weight: 900;
+  line-height: 1;
+  transition: color 0.8s;
+}
+
+.hero-card .cd-num { font-size: clamp(3rem, 8vw, 5.5rem); }
+.card       .cd-num { font-size: 2rem; }
+
+[data-state="cool"] .cd-num { color: var(--cool); text-shadow: 0 0 20px rgba(0,200,255,0.5); }
+[data-state="warm"] .cd-num { color: var(--warm); text-shadow: 0 0 20px rgba(255,170,0,0.5); }
+[data-state="hot"]  .cd-num { color: var(--hot);  text-shadow: 0 0 20px rgba(255,45,85,0.6); }
+[data-state="done"] .cd-num { color: var(--muted); text-shadow: none; }
+
+.cd-label {
+  font-size: 0.55rem;
+  color: var(--muted);
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  margin-top: 5px;
+  font-family: 'Orbitron', monospace;
+}
+
+.hero-card .cd-label { font-size: 0.65rem; }
+
+.cd-colon {
+  font-family: 'Orbitron', monospace;
+  font-weight: 900;
+  color: var(--muted);
+  opacity: 0.4;
+  padding-bottom: 16px;
+  align-self: flex-end;
+  transition: color 0.8s;
+}
+
+.hero-card .cd-colon { font-size: 3rem; padding-bottom: 20px; }
+.card       .cd-colon { font-size: 1.6rem; padding-bottom: 8px; }
+
+/* ─── PROGRESS BAR ───────────────────────── */
+.progress-wrap {
+  margin-bottom: 8px;
+}
+
+.progress-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.progress-label {
+  font-size: 0.6rem;
+  color: var(--muted);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  font-family: 'Orbitron', monospace;
+}
+
+.progress-pct {
+  font-family: 'Orbitron', monospace;
+  font-size: 0.7rem;
+  font-weight: 700;
+  transition: color 0.8s;
+}
+
+[data-state="cool"] .progress-pct { color: var(--cool); }
+[data-state="warm"] .progress-pct { color: var(--warm); }
+[data-state="hot"]  .progress-pct { color: var(--hot); }
+[data-state="done"] .progress-pct { color: var(--muted); }
+
+.progress-track {
+  height: 4px;
+  background: rgba(255,255,255,0.05);
+  border-radius: 2px;
+  overflow: hidden;
+  position: relative;
+}
+
+.hero-card .progress-track { height: 6px; }
+
+.progress-fill {
+  height: 100%;
+  border-radius: 2px;
+  transition: width 1.2s cubic-bezier(0.4,0,0.2,1), background 0.8s;
+  position: relative;
+}
+
+[data-state="cool"] .progress-fill { background: var(--cool); box-shadow: 0 0 10px var(--cool); }
+[data-state="warm"] .progress-fill { background: var(--warm); box-shadow: 0 0 10px var(--warm); }
+[data-state="hot"]  .progress-fill { background: var(--hot);  box-shadow: 0 0 10px var(--hot); }
+[data-state="done"] .progress-fill { background: var(--muted); box-shadow: none; }
+
+.progress-fill::after {
+  content: '';
+  position: absolute;
+  right: 0; top: 50%;
+  transform: translateY(-50%);
+  width: 8px; height: 8px;
+  border-radius: 50%;
+  background: inherit;
+  box-shadow: inherit;
+}
+
+.hero-card .progress-fill::after { width: 10px; height: 10px; }
+
+/* ─── CARD FOOTER ────────────────────────── */
+.card-footer {
+  margin-top: 12px;
+  font-size: 0.62rem;
+  color: var(--muted);
+  font-family: 'Orbitron', monospace;
+  letter-spacing: 0.05em;
+}
+
+/* ─── DONE STATE ─────────────────────────── */
+.done-msg {
+  font-family: 'Orbitron', monospace;
+  font-weight: 900;
+  font-size: 1.4rem;
+  color: var(--muted);
+  letter-spacing: 0.2em;
+  margin-bottom: 20px;
+  opacity: 0.5;
+}
+
+/* ─── HOT PULSE ──────────────────────────── */
+@keyframes hotPulse {
+  0%,100% { opacity:1; }
+  50% { opacity:0.6; }
+}
+[data-state="hot"] .cd-num { animation: hotPulse 1.2s ease-in-out infinite; }
+
+/* ─── MODAL ──────────────────────────────── */
+.overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(4,6,13,0.92);
+  backdrop-filter: blur(8px);
+  z-index: 200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.25s;
+}
+.overlay.open { opacity:1; pointer-events:all; }
+
+.modal {
+  background: #0a0f1e;
+  border: 1px solid rgba(0,200,255,0.2);
+  border-radius: 16px;
+  padding: 36px;
+  width: min(500px, 94vw);
+  transform: translateY(24px) scale(0.97);
+  transition: transform 0.3s cubic-bezier(0.16,1,0.3,1);
+  position: relative;
+  overflow: hidden;
+}
+.overlay.open .modal { transform: translateY(0) scale(1); }
+
+.modal::before {
+  content: '';
+  position: absolute;
+  width: 300px; height: 300px;
+  background: rgba(0,200,255,0.06);
+  border-radius: 50%;
+  right: -100px; top: -100px;
+  filter: blur(60px);
+  pointer-events: none;
+}
+
+.modal-title {
+  font-family: 'Orbitron', monospace;
+  font-weight: 900;
+  font-size: 1.2rem;
+  letter-spacing: 0.15em;
+  color: var(--cool);
+  margin-bottom: 28px;
+  text-transform: uppercase;
+}
+
+.field { margin-bottom: 20px; }
+
+.field label {
+  display: block;
+  font-size: 0.6rem;
+  color: var(--muted);
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  font-family: 'Orbitron', monospace;
+  margin-bottom: 8px;
+}
+
+.field input,
+.field select {
+  width: 100%;
+  background: rgba(255,255,255,0.03);
+  border: 1px solid rgba(255,255,255,0.08);
+  border-radius: 6px;
+  padding: 12px 16px;
+  color: var(--text);
+  font-family: 'Noto Sans JP', sans-serif;
+  font-size: 0.95rem;
+  outline: none;
+  transition: border-color 0.2s, box-shadow 0.2s;
+  -webkit-appearance: none;
+}
+
+.field input:focus,
+.field select:focus {
+  border-color: var(--cool);
+  box-shadow: 0 0 0 3px rgba(0,200,255,0.1);
+}
+
+.field select option { background: #0a0f1e; }
+
+.modal-actions { display:flex; gap:12px; margin-top:28px; }
+
+.btn-save {
+  flex: 1;
+  background: var(--cool);
+  color: #000;
+  border: none;
+  padding: 14px;
+  border-radius: 6px;
+  font-family: 'Orbitron', monospace;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: opacity 0.2s, transform 0.2s;
+}
+.btn-save:hover { opacity:0.85; transform: scale(0.99); }
+
+.btn-cancel {
+  background: transparent;
+  border: 1px solid rgba(255,255,255,0.1);
+  color: var(--muted);
+  padding: 14px 20px;
+  border-radius: 6px;
+  font-family: 'Orbitron', monospace;
+  font-size: 0.7rem;
+  letter-spacing: 0.1em;
+  cursor: pointer;
+  transition: border-color 0.2s;
+}
+.btn-cancel:hover { border-color: var(--muted); color: var(--text); }
+
+/* ─── EMPTY STATE ────────────────────────── */
+.empty {
+  text-align: center;
+  padding: 100px 20px;
+  color: var(--muted);
+}
+.empty-glyph {
+  font-family: 'Orbitron', monospace;
+  font-size: 3rem;
+  opacity: 0.15;
+  margin-bottom: 20px;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+}
+.empty p { font-size:0.85rem; line-height:2; }
+
+/* ─── SCAN LINE EFFECT ───────────────────── */
+@keyframes scanMove {
+  from { transform: translateY(-100%); }
+  to   { transform: translateY(100vh); }
+}
+.scanline {
+  position: fixed;
+  left: 0; right: 0;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, rgba(0,200,255,0.03), transparent);
+  pointer-events: none;
+  z-index: 1;
+  animation: scanMove 8s linear infinite;
+}
+
+/* ─── SECTION LABEL ──────────────────────── */
+.section-label {
+  font-family: 'Orbitron', monospace;
+  font-size: 0.6rem;
+  color: var(--muted);
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+  margin-bottom: 14px;
+  margin-top: 32px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.section-label::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+</style>
+</head>
+<body>
+
+<canvas id="bg-canvas"></canvas>
+<div class="noise"></div>
+<div class="scanline"></div>
+
+<div class="app" id="app">
+  <header>
+    <div class="brand">
+      <div class="brand-name">COUNTDOWN</div>
+      <div class="brand-sub">目標までの残り時間</div>
+    </div>
+    <button class="add-btn" id="openModal">
+      <span class="add-icon">+</span>
+      <span>目標を追加</span>
+    </button>
+  </header>
+  <div id="heroWrap"></div>
+  <div id="subLabel"></div>
+  <div class="cards-grid" id="cardsGrid"></div>
+</div>
+
+<!-- Modal -->
+<div class="overlay" id="overlay">
+  <div class="modal">
+    <div class="modal-title">New Goal</div>
+    <div class="field">
+      <label>タイトル</label>
+      <input type="text" id="fTitle" placeholder="例：資格試験、締め切り、旅行…" maxlength="40" autocomplete="off">
+    </div>
+    <div class="field">
+      <label>目標日時</label>
+      <input type="datetime-local" id="fDatetime">
+    </div>
+    <div class="field">
+      <label>開始日（進捗バー用）</label>
+      <input type="date" id="fStart">
+    </div>
+    <div class="field">
+      <label>カテゴリ</label>
+      <select id="fCat">
+        <option value="仕事">仕事</option>
+        <option value="プライベート">プライベート</option>
+        <option value="学習">学習</option>
+        <option value="健康">健康</option>
+        <option value="旅行">旅行</option>
+        <option value="その他">その他</option>
+      </select>
+    </div>
+    <div class="modal-actions">
+      <button class="btn-cancel" id="closeModal">キャンセル</button>
+      <button class="btn-save" id="saveBtn">追加する</button>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ── STARS / BG ──────────────────────────────────── */
+const bgCanvas = document.getElementById('bg-canvas');
+const bgCtx = bgCanvas.getContext('2d');
+let stars = [], nebulae = [];
+
+function resizeBg() {
+  bgCanvas.width = window.innerWidth;
+  bgCanvas.height = window.innerHeight;
+}
+
+function initBg() {
+  resizeBg();
+  stars = Array.from({length:180}, () => ({
+    x: Math.random() * bgCanvas.width,
+    y: Math.random() * bgCanvas.height,
+    r: Math.random() * 1.4 + 0.2,
+    phase: Math.random() * Math.PI * 2,
+    speed: Math.random() * 0.008 + 0.003
+  }));
+  nebulae = [
+    { x: bgCanvas.width * 0.8,  y: bgCanvas.height * 0.2, r: 320, c: 'rgba(0,80,180,0.04)' },
+    { x: bgCanvas.width * 0.15, y: bgCanvas.height * 0.75, r: 280, c: 'rgba(0,180,120,0.03)' },
+    { x: bgCanvas.width * 0.5,  y: bgCanvas.height * 0.5,  r: 400, c: 'rgba(80,0,180,0.025)'}
+  ];
+}
+
+function drawBg(t) {
+  bgCtx.clearRect(0, 0, bgCanvas.width, bgCanvas.height);
+  // Nebulae
+  nebulae.forEach(n => {
+    const g = bgCtx.createRadialGradient(n.x,n.y,0,n.x,n.y,n.r);
+    g.addColorStop(0, n.c); g.addColorStop(1, 'transparent');
+    bgCtx.fillStyle = g;
+    bgCtx.beginPath();
+    bgCtx.arc(n.x, n.y, n.r, 0, Math.PI*2);
+    bgCtx.fill();
+  });
+  // Stars
+  stars.forEach(s => {
+    s.phase += s.speed;
+    const alpha = (Math.sin(s.phase)+1)/2 * 0.7 + 0.05;
+    bgCtx.beginPath();
+    bgCtx.arc(s.x, s.y, s.r, 0, Math.PI*2);
+    bgCtx.fillStyle = `rgba(210,225,255,${alpha})`;
+    bgCtx.fill();
+  });
+  requestAnimationFrame(drawBg);
+}
+
+initBg();
+window.addEventListener('resize', initBg);
+requestAnimationFrame(drawBg);
+
+/* ── DATA ────────────────────────────────────────── */
+const STORE = 'cdv2_goals';
+let goals = JSON.parse(localStorage.getItem(STORE) || 'null');
+
+if (!goals) {
+  const now = Date.now();
+  goals = [
+    { id:1, title:'資格試験', target: now + 86400000*45, start: now - 86400000*15, cat:'学習' },
+    { id:2, title:'プロジェクト締め切り', target: now + 86400000*6, start: now - 86400000*24, cat:'仕事' },
+    { id:3, title:'旅行まで', target: now + 86400000*180, start: now, cat:'旅行' },
+  ];
+  localStorage.setItem(STORE, JSON.stringify(goals));
+}
+
+function save() { localStorage.setItem(STORE, JSON.stringify(goals)); }
+
+/* ── UTILS ───────────────────────────────────────── */
+function esc(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+function getState(rem, total) {
+  if (rem <= 0) return 'done';
+  const r = rem / total;
+  if (r > 0.5)  return 'cool';
+  if (r > 0.15) return 'warm';
+  return 'hot';
+}
+
+function fmt(ms) {
+  if (ms <= 0) return null;
+  const s = Math.floor(ms/1000)%60;
+  const m = Math.floor(ms/60000)%60;
+  const h = Math.floor(ms/3600000)%24;
+  const d = Math.floor(ms/86400000);
+  return { d, h, m, s };
+}
+
+function pad(n) { return String(n).padStart(2,'0'); }
+
+function cdHtml(f, isHero) {
+  if (!f) return `<div class="done-msg">GOAL REACHED ✓</div>`;
+  const units = [
+    { v: f.d, l:'DAYS' },
+    { v: f.h, l:'HRS' },
+    { v: f.m, l:'MIN' },
+    { v: f.s, l:'SEC' },
+  ];
+  return units.map((u,i) => `
+    <div class="cd-block">
+      <span class="cd-num">${pad(u.v)}</span>
+      <span class="cd-label">${u.l}</span>
+    </div>
+    ${i < 3 ? '<span class="cd-colon">:</span>' : ''}
+  `).join('');
+}
+
+function fmtDate(ts) {
+  const d = new Date(ts);
+  return `${d.getFullYear()}.${pad(d.getMonth()+1)}.${pad(d.getDate())}  ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+/* ── RENDER ──────────────────────────────────────── */
+function buildHeroCard(g) {
+  return `
+  <div class="hero-card" data-id="${g.id}" data-state="cool">
+    <div class="glow-orb" id="gorb-${g.id}"></div>
+    <div class="glow-orb-2"></div>
+    <div class="card-header">
+      <div class="card-title-text">${esc(g.title)}</div>
+      <button class="card-del" data-del="${g.id}" title="削除">✕</button>
+    </div>
+    <div class="card-tag" id="tag-${g.id}">${esc(g.cat)}</div>
+    <div class="countdown" id="cd-${g.id}"></div>
+    <div class="progress-wrap">
+      <div class="progress-top">
+        <span class="progress-label">Progress</span>
+        <span class="progress-pct" id="pp-${g.id}">0%</span>
+      </div>
+      <div class="progress-track">
+        <div class="progress-fill" id="pf-${g.id}" style="width:0%"></div>
+      </div>
+    </div>
+    <div class="card-footer" id="df-${g.id}"></div>
+  </div>`;
+}
+
+function buildCard(g) {
+  return `
+  <div class="card" data-id="${g.id}" data-state="cool">
+    <div class="glow-orb"></div>
+    <div class="card-header">
+      <div class="card-title-text">${esc(g.title)}</div>
+      <button class="card-del" data-del="${g.id}" title="削除">✕</button>
+    </div>
+    <div class="card-tag" id="tag-${g.id}">${esc(g.cat)}</div>
+    <div class="countdown" id="cd-${g.id}"></div>
+    <div class="progress-wrap">
+      <div class="progress-top">
+        <span class="progress-label">Progress</span>
+        <span class="progress-pct" id="pp-${g.id}">0%</span>
+      </div>
+      <div class="progress-track">
+        <div class="progress-fill" id="pf-${g.id}" style="width:0%"></div>
+      </div>
+    </div>
+    <div class="card-footer" id="df-${g.id}"></div>
+  </div>`;
+}
+
+function render() {
+  const heroWrap = document.getElementById('heroWrap');
+  const subLabel = document.getElementById('subLabel');
+  const grid     = document.getElementById('cardsGrid');
+
+  if (goals.length === 0) {
+    heroWrap.innerHTML = '';
+    subLabel.innerHTML = '';
+    grid.innerHTML = `<div class="empty" style="grid-column:1/-1">
+      <div class="empty-glyph">00:00:00</div>
+      <p>まだ目標がありません。<br>右上のボタンから追加してみましょう。</p>
+    </div>`;
+    return;
+  }
+
+  heroWrap.innerHTML = buildHeroCard(goals[0]);
+  const rest = goals.slice(1);
+
+  if (rest.length > 0) {
+    subLabel.innerHTML = `<div class="section-label">その他の目標</div>`;
+    grid.innerHTML = rest.map(g => buildCard(g)).join('');
+  } else {
+    subLabel.innerHTML = '';
+    grid.innerHTML = '';
+  }
+
+  // Delete buttons
+  document.querySelectorAll('[data-del]').forEach(btn => {
+    btn.onclick = e => {
+      e.stopPropagation();
+      const id = Number(btn.dataset.del);
+      goals = goals.filter(g => g.id !== id);
+      save();
+      render();
+    };
+  });
+}
+
+/* ── TICK ────────────────────────────────────────── */
+function tick() {
+  const now = Date.now();
+  goals.forEach(g => {
+    const el   = document.querySelector(`[data-id="${g.id}"]`);
+    const cdEl = document.getElementById(`cd-${g.id}`);
+    const pfEl = document.getElementById(`pf-${g.id}`);
+    const ppEl = document.getElementById(`pp-${g.id}`);
+    const dfEl = document.getElementById(`df-${g.id}`);
+    if (!el || !cdEl) return;
+
+    const rem   = g.target - now;
+    const total = g.target - g.start;
+    const state = getState(rem, total);
+    el.dataset.state = state;
+
+    cdEl.innerHTML = cdHtml(fmt(rem));
+
+    const pct = Math.min(100, Math.max(0, Math.round((1 - rem/total) * 100)));
+    if (pfEl) { pfEl.style.width = pct + '%'; }
+    if (ppEl) { ppEl.textContent = pct + '%'; }
+    if (dfEl) { dfEl.textContent = '目標日：' + fmtDate(g.target); }
+
+    // hero orb color
+    const orb = document.getElementById(`gorb-${g.id}`);
+    if (orb) {
+      const oc = state==='cool' ? 'rgba(0,150,255,0.18)'
+               : state==='warm' ? 'rgba(255,140,0,0.18)'
+               : state==='hot'  ? 'rgba(255,30,70,0.22)'
+               : 'transparent';
+      orb.style.background = oc;
+    }
+  });
+}
+
+render();
+setInterval(tick, 1000);
+tick();
+
+/* ── MODAL ───────────────────────────────────────── */
+const overlay  = document.getElementById('overlay');
+const fTitle   = document.getElementById('fTitle');
+const fDatetime= document.getElementById('fDatetime');
+const fStart   = document.getElementById('fStart');
+const fCat     = document.getElementById('fCat');
+
+document.getElementById('openModal').onclick = () => {
+  fStart.value = new Date().toISOString().slice(0,10);
+  fTitle.value = '';
+  fDatetime.value = '';
+  overlay.classList.add('open');
+  setTimeout(() => fTitle.focus(), 300);
+};
+
+document.getElementById('closeModal').onclick = () => overlay.classList.remove('open');
+overlay.addEventListener('click', e => { if(e.target===overlay) overlay.classList.remove('open'); });
+
+document.getElementById('saveBtn').onclick = () => {
+  const title = fTitle.value.trim();
+  const dt    = fDatetime.value;
+  const st    = fStart.value;
+  const cat   = fCat.value;
+
+  if (!title) { fTitle.focus(); return; }
+  if (!dt)    { fDatetime.focus(); return; }
+
+  goals.unshift({
+    id: Date.now(),
+    title,
+    target: new Date(dt).getTime(),
+    start:  st ? new Date(st).getTime() : Date.now(),
+    cat
+  });
+  save();
+  render();
+  tick();
+  overlay.classList.remove('open');
+};
+
+// Enter key in title
+fTitle.addEventListener('keydown', e => { if(e.key==='Enter') fDatetime.focus(); });
+</script>
+</body>
+</html>
